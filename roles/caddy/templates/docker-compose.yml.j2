@@ -14,7 +14,11 @@ services:
       # Mounted at the same path as on the host so the roots in the Caddyfile
       # mean the same thing inside and outside the container.
       - {{ sites_root }}:{{ sites_root }}:ro
-      - {{ caddy_root }}/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The config is mounted as a DIRECTORY, never as a single file. A
+      # file bind-mount pins the inode, and Ansible's template module writes
+      # via a temp file plus rename — so the container would keep reading the
+      # original file forever and every reload would be a no-op.
+      - {{ caddy_root }}/conf:/etc/caddy:ro
       - {{ caddy_root }}/data:/data
       - {{ caddy_root }}/config:/config
       - {{ caddy_root }}/logs:/var/log/caddy

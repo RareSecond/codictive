@@ -8,6 +8,7 @@
     mode: "0755"
   loop:
     - "{{ caddy_root }}"
+    - "{{ caddy_root }}/conf"
     - "{{ caddy_root }}/data"
     - "{{ caddy_root }}/config"
     - "{{ caddy_root }}/logs"
@@ -19,7 +20,7 @@
 - name: Render the Caddyfile
   ansible.builtin.template:
     src: Caddyfile.j2
-    dest: "{{ caddy_root }}/Caddyfile"
+    dest: "{{ caddy_root }}/conf/Caddyfile"
     owner: root
     group: root
     mode: "0644"
@@ -27,6 +28,11 @@
       docker run --rm -v %s:/tmp/Caddyfile:ro {{ caddy_image }}
       caddy validate --adapter caddyfile --config /tmp/Caddyfile
   notify: Reload Caddy
+
+- name: Remove the pre-directory-mount Caddyfile
+  ansible.builtin.file:
+    path: "{{ caddy_root }}/Caddyfile"
+    state: absent
 
 - name: Render the edge stack compose file
   ansible.builtin.template:

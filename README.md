@@ -182,6 +182,12 @@ roles/
   firewall regardless of UFW rules, because Docker writes its iptables rules
   first. When apps land here, bind them to `127.0.0.1` or leave them unpublished
   on the `codictive_edge` network and route through Caddy.
+- **Config is bind-mounted as a directory, never as a single file.** A file
+  bind-mount pins an inode, and Ansible's `template` writes via a temp file plus
+  a rename — so the container would keep reading the original file forever and
+  every `caddy reload` would silently be a no-op on an unchanged config. Hence
+  `/srv/caddy/conf` → `/etc/caddy`. The same trap applies to any config file
+  mounted into a future app container.
 - **The Caddyfile is generated.** Editing it on the host works until the next
   converge overwrites it. Change `sites.yml` or the template instead.
 - **A bad site entry can't break the proxy.** The rendered Caddyfile is passed

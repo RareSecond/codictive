@@ -15,10 +15,10 @@
 # Anything listed here gets an HTTPS certificate automatically on the next
 # converge, so make sure the DNS A record points at the VPS first.
 
-static_sites: []
-#  - name: example
-#    domains:
-#      - example.com
-#    redirects:
-#      - www.example.com
-#    spa: false
+static_sites:
+  - name: edugames
+    domains:
+      - edugames.codictive.be
+    # Client-side routed, so unknown paths fall back to /index.html instead
+    # of 404ing on a hard refresh or a deep link.
+    spa: true
