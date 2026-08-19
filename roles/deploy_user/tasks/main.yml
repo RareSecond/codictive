@@ -1,0 +1,32 @@
+---
+- name: Create the deploy user
+  ansible.builtin.user:
+    name: "{{ deploy_user }}"
+    shell: /bin/bash
+    home: "/home/{{ deploy_user }}"
+    create_home: true
+    state: present
+
+- name: Ensure the deploy user's .ssh directory exists
+  ansible.builtin.file:
+    path: "/home/{{ deploy_user }}/.ssh"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0700"
+
+- name: Install CI deploy keys
+  ansible.builtin.copy:
+    dest: "/home/{{ deploy_user }}/.ssh/authorized_keys"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0600"
+    content: "{{ deploy_ssh_keys | join('\n') }}\n"
+
+- name: Install the site-release helper
+  ansible.builtin.template:
+    src: site-release.j2
+    dest: /usr/local/bin/site-release
+    owner: root
+    group: root
+    mode: "0755"

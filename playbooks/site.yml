@@ -1,0 +1,38 @@
+---
+- name: Converge the codictive VPS
+  hosts: vps
+  become: true
+  vars_files:
+    - ../sites.yml
+
+  pre_tasks:
+    - name: Assert an admin SSH key is configured
+      ansible.builtin.assert:
+        that: admin_ssh_keys | length > 0
+        fail_msg: >-
+          admin_ssh_keys is empty in inventory/group_vars/all.yml. This playbook
+          disables SSH password authentication, so adding your public key first
+          is the difference between a hardened box and a locked-out one.
+      tags: [always]
+
+    - name: Assert site names are unique
+      ansible.builtin.assert:
+        that: >-
+          (static_sites | map(attribute='name') | list | length)
+          == (static_sites | map(attribute='name') | unique | list | length)
+        fail_msg: "Duplicate name in sites.yml — each site needs its own directory."
+      tags: [always]
+
+  roles:
+    - role: common
+      tags: [host, common]
+    - role: hardening
+      tags: [host, hardening]
+    - role: docker
+      tags: [host, docker]
+    - role: deploy_user
+      tags: [host, deploy_user]
+    - role: sites
+      tags: [sites]
+    - role: caddy
+      tags: [sites, caddy]

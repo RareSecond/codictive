@@ -1,0 +1,21 @@
+---
+# Handlers run in definition order, so validation always precedes the restart.
+# A drop-in that fails `sshd -t` aborts here and leaves the running daemon
+# alone, rather than taking SSH down with it.
+- name: Validate sshd config
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: Restart sshd
+  ansible.builtin.systemd:
+    name: ssh
+    state: restarted
+
+- name: Restart fail2ban
+  ansible.builtin.systemd:
+    name: fail2ban
+    state: restarted
+
+- name: Reload ufw
+  ansible.builtin.command: ufw reload
+  changed_when: true

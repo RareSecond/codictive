@@ -1,0 +1,212 @@
+name: Deploy static site
+
+# Reusable workflow: app repos call this instead of writing their own deploy.
+# It builds the site, rsyncs the output into a fresh release directory on the
+# VPS, and then flips the site's `current` symlink in one atomic rename.
+#
+#   jobs:
+#     deploy:
+#       uses: codictive/infra/.github/workflows/deploy-static.yml@main
+#       with:
+#         site: blog
+#         build_command: npm run build
+#       secrets: inherit
+
+on:
+  workflow_call:
+    inputs:
+      site:
+        description: Site name, exactly as declared in sites.yml.
+        required: true
+        type: string
+      dist:
+        description: Directory holding the built site, relative to working_directory.
+        required: false
+        default: dist
+        type: string
+      build_command:
+        description: Build command. Leave empty for a site with no build step.
+        required: false
+        default: ""
+        type: string
+      install_command:
+        description: Overrides dependency installation, which is otherwise inferred from the lockfile.
+        required: false
+        default: ""
+        type: string
+      node_version:
+        description: Node version to build with. Ignored when build_command is empty.
+        required: false
+        default: "22"
+        type: string
+      working_directory:
+        description: Subdirectory to build in, for monorepos.
+        required: false
+        default: "."
+        type: string
+      ssh_user:
+        description: User to deploy as. Must match deploy_user in the infra repo.
+        required: false
+        default: deploy
+        type: string
+      sites_root:
+        description: Where sites live on the VPS. Must match sites_root in the infra repo.
+        required: false
+        default: /srv/sites
+        type: string
+      runs_on:
+        required: false
+        default: ubuntu-latest
+        type: string
+    secrets:
+      SSH_HOST:
+        description: Hostname or IP of the VPS.
+        required: true
+      SSH_KEY:
+        description: Private half of a keypair listed in deploy_ssh_keys.
+        required: true
+      SSH_KNOWN_HOSTS:
+        description: Output of `ssh-keyscan -t ed25519 <host>`, so the deploy fails rather than trusting an unknown host.
+        required: true
+
+# Two deploys racing to the same site could activate releases out of order.
+concurrency:
+  group: deploy-static-${{ inputs.site }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        if: inputs.build_command != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Install dependencies
+        if: inputs.build_command != ''
+        working-directory: ${{ inputs.working_directory }}
+        env:
+          INSTALL_COMMAND: ${{ inputs.install_command }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INSTALL_COMMAND" ]; then
+            echo "Running the provided install command."
+            eval "$INSTALL_COMMAND"
+          elif [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then
+            corepack enable
+            yarn install --immutable
+          elif [ -f package-lock.json ]; then
+            npm ci
+          elif [ -f bun.lockb ] || [ -f bun.lock ]; then
+            echo "::error::Bun lockfile found. Pass install_command (and set up Bun in your own workflow) — this workflow only infers npm, pnpm and yarn." >&2
+            exit 1
+          elif [ -f package.json ]; then
+            npm install
+          else
+            echo "No package.json; skipping dependency installation."
+          fi
+
+      - name: Build
+        if: inputs.build_command != ''
+        working-directory: ${{ inputs.working_directory }}
+        env:
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        run: |
+          set -euo pipefail
+          eval "$BUILD_COMMAND"
+
+      - name: Identify the release
+        id: release
+        env:
+          SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          # Run number first so releases sort chronologically by name, short sha
+          # second so a directory is traceable back to a commit.
+          printf 'id=%s-%s\n' "$RUN_NUMBER" "${SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Check the build output
+        env:
+          DIST: ${{ inputs.working_directory }}/${{ inputs.dist }}
+        run: |
+          set -euo pipefail
+          if [ ! -d "$DIST" ]; then
+            echo "::error::Build output directory '$DIST' does not exist. Check the dist input." >&2
+            exit 1
+          fi
+          if [ -z "$(find "$DIST" -mindepth 1 -print -quit)" ]; then
+            echo "::error::Build output directory '$DIST' is empty; refusing to deploy nothing." >&2
+            exit 1
+          fi
+          if [ ! -f "$DIST/index.html" ]; then
+            echo "::warning::No index.html at the root of '$DIST'; the site's root URL will 404."
+          fi
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload the release
+        env:
+          DIST: ${{ inputs.working_directory }}/${{ inputs.dist }}
+          RELEASE: ${{ steps.release.outputs.id }}
+          SITE: ${{ inputs.site }}
+          SITES_ROOT: ${{ inputs.sites_root }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ inputs.ssh_user }}
+        run: |
+          set -euo pipefail
+          # --link-dest hardlinks files that are byte-identical to the live
+          # release, so a deploy only transfers and only stores what changed.
+          rsync -az --delete \
+            --chmod=D755,F644 \
+            --link-dest="$SITES_ROOT/$SITE/current/" \
+            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes" \
+            "$DIST/" "$SSH_USER@$SSH_HOST:$SITES_ROOT/$SITE/releases/$RELEASE/"
+
+      - name: Activate the release
+        env:
+          RELEASE: ${{ steps.release.outputs.id }}
+          SITE: ${{ inputs.site }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ inputs.ssh_user }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
+            "$SSH_USER@$SSH_HOST" \
+            site-release activate "$SITE" "$RELEASE"
+
+      - name: Summarise
+        if: success()
+        env:
+          RELEASE: ${{ steps.release.outputs.id }}
+          SITE: ${{ inputs.site }}
+        run: |
+          set -euo pipefail
+          {
+            printf '### Deployed `%s`\n\n' "$SITE"
+            printf -- '- Release: `%s`\n' "$RELEASE"
+            printf -- '- Commit: `%s`\n' "$GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the deploy key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

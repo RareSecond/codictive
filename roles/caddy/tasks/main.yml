@@ -1,0 +1,48 @@
+---
+- name: Create the proxy and stack directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ caddy_root }}"
+    - "{{ caddy_root }}/data"
+    - "{{ caddy_root }}/config"
+    - "{{ caddy_root }}/logs"
+    - "{{ stack_root }}"
+
+# `validate` runs against the rendered temp file before it replaces the live
+# one, so a malformed site entry fails the play instead of taking the proxy
+# down. The adapter is explicit because the temp file isn't named Caddyfile.
+- name: Render the Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "{{ caddy_root }}/Caddyfile"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: >-
+      docker run --rm -v %s:/tmp/Caddyfile:ro {{ caddy_image }}
+      caddy validate --adapter caddyfile --config /tmp/Caddyfile
+  notify: Reload Caddy
+
+- name: Render the edge stack compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ stack_root }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Bring up the edge stack
+  ansible.builtin.command:
+    cmd: docker compose up -d --remove-orphans
+    chdir: "{{ stack_root }}"
+  register: compose_up
+  changed_when: >-
+    'Started' in compose_up.stderr
+    or 'Created' in compose_up.stderr
+    or 'Recreated' in compose_up.stderr
+  when: not ansible_check_mode

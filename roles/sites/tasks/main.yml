@@ -1,0 +1,82 @@
+---
+- name: Ensure the sites root exists
+  ansible.builtin.file:
+    path: "{{ sites_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create the release directory for each site
+  ansible.builtin.file:
+    path: "{{ sites_root }}/{{ item.name }}/releases"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0755"
+  loop: "{{ static_sites }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Make each site directory writable by the deploy user
+  ansible.builtin.file:
+    path: "{{ sites_root }}/{{ item.name }}"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0755"
+  loop: "{{ static_sites }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# A site with no deploy yet still needs something behind `current`, otherwise
+# Caddy answers its first request — including the ACME challenge — with an
+# error. The placeholder is only ever created when nothing is active, so a real
+# deploy is never reverted by a converge.
+- name: Look for an active release per site
+  ansible.builtin.stat:
+    path: "{{ sites_root }}/{{ item.name }}/current"
+  loop: "{{ static_sites }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: site_current
+
+- name: Create a placeholder release
+  ansible.builtin.file:
+    path: "{{ sites_root }}/{{ item.item.name }}/releases/placeholder"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0755"
+  when: not item.stat.exists
+  loop: "{{ site_current.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Write the placeholder page
+  ansible.builtin.template:
+    src: placeholder.html.j2
+    dest: "{{ sites_root }}/{{ item.item.name }}/releases/placeholder/index.html"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0644"
+  vars:
+    site_name: "{{ item.item.name }}"
+    site_domain: "{{ item.item.domains[0] }}"
+  when: not item.stat.exists
+  loop: "{{ site_current.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Activate the placeholder release
+  ansible.builtin.file:
+    src: releases/placeholder
+    dest: "{{ sites_root }}/{{ item.item.name }}/current"
+    state: link
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    follow: false
+  when: not item.stat.exists
+  loop: "{{ site_current.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"

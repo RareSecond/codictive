@@ -1,0 +1,24 @@
+---
+# The registry of everything this VPS serves. Editing this file and running
+# `make sites` is the only step needed to add a new static site — it creates the
+# directories on the host and re-renders the Caddyfile.
+#
+# Per-site keys:
+#   name      (required) identifier; also the directory under /srv/sites and the
+#                        `site` input passed to the deploy workflow
+#   domains   (required) every hostname served directly from this site's files
+#   redirects (optional) hostnames that 301 to the first entry in `domains`
+#   spa       (optional) true to fall back to /index.html for unknown paths,
+#                        which client-side routers need. Default false.
+#   headers   (optional) extra response headers, as a name -> value mapping
+#
+# Anything listed here gets an HTTPS certificate automatically on the next
+# converge, so make sure the DNS A record points at the VPS first.
+
+static_sites: []
+#  - name: example
+#    domains:
+#      - example.com
+#    redirects:
+#      - www.example.com
+#    spa: false

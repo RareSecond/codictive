@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Managed by Ansible — roles/deploy_user/templates/site-release.j2
+#
+# Flips a site's `current` symlink between release directories. CI rsyncs files
+# into releases/<id>/ and then calls `site-release activate <site> <id>`, so the
+# swap is a single atomic rename — a visitor mid-request never sees a half-
+# uploaded site.
+set -euo pipefail
+
+SITES_ROOT="{{ sites_root }}"
+KEEP={{ keep_releases }}
+
+die() { printf 'site-release: %s\n' "$1" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Usage:
+  site-release activate <site> <release>   Point <site> at releases/<release>
+  site-release list <site>                 List releases, newest first
+  site-release rollback <site>             Activate the previous release
+EOF
+  exit 64
+}
+
+# Reject anything that could climb out of SITES_ROOT.
+check_name() {
+  case "$1" in
+    '' | */* | .*) die "invalid name: $1" ;;
+  esac
+}
+
+site_base() {
+  check_name "$1"
+  local base="$SITES_ROOT/$1"
+  [ -d "$base" ] || die "unknown site: $1 (add it to sites.yml, then run 'make sites')"
+  printf '%s' "$base"
+}
+
+# Newest first, by directory mtime.
+list_releases() {
+  ls -1t "$1/releases" 2>/dev/null || true
+}
+
+active_release() {
+  local link="$1/current"
+  [ -L "$link" ] || return 0
+  basename "$(readlink "$link")"
+}
+
+prune() {
+  local base=$1 current kept=0 release
+  current=$(active_release "$base")
+  while read -r release; do
+    [ -n "$release" ] || continue
+    [ "$release" = "$current" ] && continue
+    kept=$((kept + 1))
+    if [ "$kept" -ge "$KEEP" ]; then
+      rm -rf -- "$base/releases/$release"
+      printf 'pruned %s\n' "$release"
+    fi
+  done <<<"$(list_releases "$base")"
+}
+
+activate() {
+  local base=$1 release=$2
+  check_name "$release"
+  [ -d "$base/releases/$release" ] || die "no such release: $release"
+
+  # Build the link beside the target, then rename over it: ln -sfn on an
+  # existing symlink is not atomic, mv -T is.
+  ln -sfn "releases/$release" "$base/.current.new"
+  mv -fT "$base/.current.new" "$base/current"
+  printf 'activated %s\n' "$release"
+
+  prune "$base"
+}
+
+rollback() {
+  local base=$1 current release previous="" seen=0
+  current=$(active_release "$base")
+  [ -n "$current" ] || die "nothing is currently active"
+  while read -r release; do
+    [ -n "$release" ] || continue
+    if [ "$seen" -eq 1 ]; then
+      previous=$release
+      break
+    fi
+    [ "$release" = "$current" ] && seen=1
+  done <<<"$(list_releases "$base")"
+  [ -n "$previous" ] || die "no previous release to roll back to"
+  activate "$base" "$previous"
+}
+
+main() {
+  local command=${1:-}
+  case "$command" in
+    activate)
+      [ $# -eq 3 ] || usage
+      activate "$(site_base "$2")" "$3"
+      ;;
+    list)
+      [ $# -eq 2 ] || usage
+      local base current
+      base=$(site_base "$2")
+      current=$(active_release "$base")
+      while read -r release; do
+        [ -n "$release" ] || continue
+        if [ "$release" = "$current" ]; then
+          printf '* %s\n' "$release"
+        else
+          printf '  %s\n' "$release"
+        fi
+      done <<<"$(list_releases "$base")"
+      ;;
+    rollback)
+      [ $# -eq 2 ] || usage
+      rollback "$(site_base "$2")"
+      ;;
+    *) usage ;;
+  esac
+}
+
+main "$@"

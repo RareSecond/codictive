@@ -1,0 +1,39 @@
+---
+# Host basics
+timezone: Europe/Brussels
+
+# Swap file, as a margin against OOM kills on a small droplet rather than as
+# usable capacity. Set swap_size_mb to 0 to skip it entirely. 2 GB suits a
+# 2 GB box; see roles/common for how to resize an existing file.
+swap_file: /swapfile
+swap_size_mb: 2048
+
+# Email Let's Encrypt uses for expiry notices.
+acme_email: jasper@codictive.be
+
+# Public keys allowed to log in as root over SSH. This list REPLACES root's
+# authorized_keys on every converge, and password authentication is disabled,
+# so losing every key here means recovering via the DigitalOcean console.
+admin_ssh_keys:
+  # The key DigitalOcean installed when the droplet was created.
+  - "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCuk6i0lvT5Tjm3J391NJG98QPs91TiWFqqoR3MOrDzDdbrs/kwVntsDoCUeohYBzZalOUkIeZX3kC0ZJSfCLRdpOaMguNGdK9KXmOmf+6dE8HACLesyrEeZ1sNFGGtZIP+FIPamPunJdOVy0HALOA/TYVjiLVcDKMUzvI/M8+Z+yKyIHlE+Rl3zoLWoa7uZS8/1MoaEum4yUlqo922/hGPixaNQ31h14/81tmgjVdGGWeQYz36elsFWdcWoJLFQ5ICnDo/APQq7EtLDgQX3NYrZfsx36Wm9ND2Xtly3VXHYITDyUjnNcXFH+g8mUFmtm2ZCIsTUCFR7bA9wzI9K0JPIxRJToPD0o1LdoAlKuYPpElCa6CB/krlSROHpdPxfGJdd+ZncpnpGNUrVZ/oloaTu0nmU9rbU3ICVuDe0uXmYRjCt/1rWb4CmoFpaG2f8TBydm+qzU/MAkjkyoWMEy/2J+xPcljRZeHBUusf2WbL9ch4A8jLs9ZozAuv8hH8Hg8= jasperdansercoer@Jaspers-MBP.fritz.box"
+
+# The unprivileged user that CI rsyncs releases as. It has no sudo rights and
+# owns nothing outside {{ sites_root }}.
+deploy_user: deploy
+
+# Public half of the keypair stored as the SSH_KEY secret in GitHub.
+# Private half lives at ~/.ssh/codictive-deploy on Jasper's machine.
+deploy_ssh_keys:
+  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKYp7lEp2k8B4eGMKgUeAFEfc61tMRLRRWScc5dXOSov codictive-github-actions"
+
+# Filesystem layout on the VPS
+sites_root: /srv/sites
+stack_root: /srv/stack
+caddy_root: /srv/caddy
+
+# Reverse proxy
+caddy_image: caddy:2-alpine
+
+# How many previous releases of each site to keep for rollback.
+keep_releases: 5

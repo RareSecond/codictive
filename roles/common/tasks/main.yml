@@ -1,0 +1,116 @@
+---
+- name: Set the hostname
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Read the current timezone
+  ansible.builtin.command: timedatectl show --property=Timezone --value
+  register: current_timezone
+  changed_when: false
+  check_mode: false
+
+- name: Set the timezone
+  ansible.builtin.command: "timedatectl set-timezone {{ timezone }}"
+  when: current_timezone.stdout != timezone
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - git
+      - gnupg
+      - htop
+      - rsync
+      - ufw
+      - fail2ban
+      - unattended-upgrades
+      - vim
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable unattended security upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+
+- name: Reboot automatically when a security update needs it
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/51unattended-upgrades-reboot
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+
+# Small VPS images ship without swap, so one memory spike OOM-kills a container
+# instead of just making it slow. This is a safety margin, not extra capacity —
+# swappiness stays low so the kernel only reaches for it under real pressure.
+- name: Configure swap
+  when: swap_size_mb | int > 0
+  tags: [swap]
+  block:
+    - name: Look for an existing swap file
+      ansible.builtin.stat:
+        path: "{{ swap_file }}"
+      register: swap_file_stat
+
+    # Resizing later is not handled here: change swap_size_mb, then
+    # `swapoff {{ swap_file }} && rm {{ swap_file }}` and converge again.
+    - name: Allocate the swap file
+      ansible.builtin.command: "fallocate -l {{ swap_size_mb }}M {{ swap_file }}"
+      when: not swap_file_stat.stat.exists
+
+    # A swap file readable by anyone leaks whatever was paged out of memory.
+    # The check-mode guard is needed because `fallocate` above doesn't run in
+    # check mode, so on a fresh host there is no file to chmod yet.
+    - name: Restrict the swap file to root
+      ansible.builtin.file:
+        path: "{{ swap_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+      when: swap_file_stat.stat.exists or not ansible_check_mode
+
+    - name: Format the swap file
+      ansible.builtin.command: "mkswap {{ swap_file }}"
+      when: not swap_file_stat.stat.exists
+
+    - name: Read the active swap devices
+      ansible.builtin.command: swapon --noheadings --show=NAME
+      register: active_swap
+      changed_when: false
+      check_mode: false
+
+    # Guarded because `swapon` on an already-active file exits non-zero, which
+    # would fail every converge on an image that ships its own swap partition.
+    - name: Enable the swap file
+      ansible.builtin.command: "swapon {{ swap_file }}"
+      when: swap_file not in (active_swap.stdout.splitlines() | map('trim') | list)
+
+    - name: Keep swap across reboots
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: "^{{ swap_file | regex_escape }}\\s"
+        line: "{{ swap_file }} none swap sw 0 0"
+        state: present
+
+    - name: Prefer RAM over swap
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/60-codictive-swap.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible — roles/common.
+          vm.swappiness = 10
+          vm.vfs_cache_pressure = 50
+      notify: Reload sysctl

@@ -1,0 +1,194 @@
+# codictive infra
+
+The single VPS that hosts my personal apps — either permanently, or as a first
+home before something grows into infrastructure of its own.
+
+Everything about the box is declared here and applied with Ansible. The host is
+disposable: if it burns down, provision a new VPS at any provider, point
+`inventory/hosts.yml` at it, run `make converge`, and re-run each app's deploy
+workflow.
+
+Today it serves **static sites**. The `codictive_edge` Docker network and the
+compose stack under `/srv/stack` are the seams where containerised apps will
+attach later.
+
+## How it fits together
+
+```
+sites.yml ──► Ansible ──► Caddyfile on the VPS ──► TLS + routing + file serving
+                  │
+                  └──► /srv/sites/<site>/  ◄── rsync from each app's CI
+                            releases/<run>-<sha>/   the uploaded files
+                            current -> releases/…   the live one
+```
+
+Two independent halves, which is the point:
+
+- **This repo owns the host.** Which sites exist, what domains they answer to,
+  TLS, headers, caching, firewall. Changing any of it is an Ansible run.
+- **Each app's CI owns its own bytes.** A deploy uploads a new release directory
+  and flips a symlink. It never touches proxy config and needs no root.
+
+A release is a whole directory, and going live is a single `rename()`. So a
+deploy is atomic — nobody is served a half-uploaded site — and rolling back is
+just pointing the symlink at the previous directory.
+
+## Prerequisites
+
+- A VPS running Debian 12+ or Ubuntu 22.04+, with root SSH access. Nothing else
+  needs doing to it by hand.
+- Ansible 2.15+ locally (`brew install ansible`). No Galaxy collections — only
+  builtin modules are used.
+- DNS A/AAAA records pointing at the VPS **before** you add a site, since Caddy
+  requests a certificate as soon as it sees the hostname.
+
+## First-time setup
+
+1. **Point the inventory at the box** — set `ansible_host` in
+   `inventory/hosts.yml`.
+
+2. **Add your SSH key** to `admin_ssh_keys` in
+   `inventory/group_vars/all.yml`. The playbook disables password
+   authentication, so this is what keeps you able to log in.
+
+3. **Create a deploy keypair** for CI and add the public half to
+   `deploy_ssh_keys`:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/codictive-deploy -C github-actions -N ''
+   ```
+
+4. **Converge**:
+
+   ```sh
+   make ping      # confirm SSH works
+   make converge
+   ```
+
+   Run `make check` only against a host that has already converged once. On a
+   fresh box it reports cascading false failures, because check mode doesn't
+   create anything: `apt` can't find `docker-ce` before the repository exists,
+   and `copy` can't write into directories that were never made. It's a
+   drift-detection tool, not a preflight.
+
+5. **Store the GitHub secrets.** Set them once at the organisation or account
+   level and every app repo can use `secrets: inherit`:
+
+   | Secret            | Value                                             |
+   | ----------------- | ------------------------------------------------- |
+   | `SSH_HOST`        | The VPS address                                   |
+   | `SSH_KEY`         | Contents of `~/.ssh/codictive-deploy` (private)   |
+   | `SSH_KNOWN_HOSTS` | Output of `ssh-keyscan -t ed25519 <host>`         |
+
+   `SSH_KNOWN_HOSTS` is required rather than trust-on-first-use: a deploy
+   should fail loudly if the host key ever changes.
+
+## Adding a static site
+
+Point DNS at the VPS, then add an entry to `sites.yml`:
+
+```yaml
+static_sites:
+  - name: blog
+    domains:
+      - blog.example.com
+    redirects:
+      - www.blog.example.com
+    spa: false
+```
+
+```sh
+make sites
+```
+
+That creates `/srv/sites/blog`, serves a placeholder page, and gets a
+certificate. Then in the app's repo:
+
+```yaml
+# .github/workflows/deploy.yml
+name: Deploy
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    uses: codictive/infra/.github/workflows/deploy-static.yml@main
+    with:
+      site: blog
+      build_command: npm run build
+      dist: dist
+    secrets: inherit
+```
+
+Push to `main` and it's live. A site with no build step just omits
+`build_command` and sets `dist` to whatever directory holds the files.
+
+### Site options
+
+| Key         | Default  | Meaning                                                       |
+| ----------- | -------- | ------------------------------------------------------------- |
+| `name`      | required | Identifier, directory name, and the `site` input for CI       |
+| `domains`   | required | Every hostname served from these files                        |
+| `redirects` | `[]`     | Hostnames that 301 to the first entry in `domains`            |
+| `spa`       | `false`  | Fall back to `/index.html`, which client-side routers need    |
+| `headers`   | `{}`     | Extra response headers, as a `name: value` mapping            |
+
+Non-SPA sites serve `/404.html` for unknown paths when that file exists.
+
+## Operating it
+
+Deploys are managed from the box with `site-release`:
+
+```sh
+ssh deploy@<host> site-release list blog       # releases, newest first, * = live
+ssh deploy@<host> site-release rollback blog   # back to the previous one
+```
+
+Rollback is instant — the files are already there. The five most recent
+releases are kept (`keep_releases`); older ones are pruned on each deploy.
+
+```sh
+make check                       # what would change, without changing it
+make sites                       # after editing sites.yml
+make proxy                       # re-render the Caddyfile and reload
+docker compose -f /srv/stack/docker-compose.yml logs -f caddy
+tail -f /srv/caddy/logs/blog.log
+```
+
+## Layout
+
+```
+inventory/          Which host, and every tunable (paths, image, ACME email)
+sites.yml           The registry of what this VPS serves
+playbooks/site.yml  The one playbook; roles are selected with --tags
+roles/
+  common/           Packages, timezone, swap, unattended security upgrades
+  hardening/        SSH config, fail2ban, UFW
+  docker/           Docker from upstream apt, with log rotation
+  deploy_user/      The unprivileged CI user and the site-release helper
+  sites/            Per-site directories and placeholder pages
+  caddy/            Caddyfile generation and the edge compose stack
+.github/workflows/  The reusable deploy workflow app repos call
+```
+
+## Things worth knowing
+
+- **Swap is a safety margin, not capacity.** A 2 GB file with `vm.swappiness=10`
+  keeps a memory spike from OOM-killing a container, but if you're steadily in
+  swap the answer is a bigger droplet. Resizing the file isn't automatic —
+  change `swap_size_mb`, then `swapoff /swapfile && rm /swapfile` and converge.
+- **Docker bypasses UFW.** A container that publishes a port punches through the
+  firewall regardless of UFW rules, because Docker writes its iptables rules
+  first. When apps land here, bind them to `127.0.0.1` or leave them unpublished
+  on the `codictive_edge` network and route through Caddy.
+- **The Caddyfile is generated.** Editing it on the host works until the next
+  converge overwrites it. Change `sites.yml` or the template instead.
+- **A bad site entry can't break the proxy.** The rendered Caddyfile is passed
+  through `caddy validate` before it replaces the live one, so the play fails
+  and the running config stays up.
+- **Certificates live in `/srv/caddy/data`.** Worth backing up — restoring it
+  avoids re-issuing every certificate and running into Let's Encrypt rate
+  limits when you rebuild the host.
+- **CI installs dependencies without a cache.** Fine at this size; if builds
+  get slow, that's the first thing to add to the workflow.
