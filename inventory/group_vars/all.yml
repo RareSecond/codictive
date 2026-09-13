@@ -37,3 +37,7 @@ caddy_image: caddy:2-alpine
 
 # How many previous releases of each site to keep for rollback.
 keep_releases: 5
+
+# Phase Cloud context; application secrets remain in Phase.
+flitster_phase_app: flitster
+flitster_phase_environment: production

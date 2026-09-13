@@ -198,3 +198,27 @@ roles/
   limits when you rebuild the host.
 - **CI installs dependencies without a cache.** Fine at this size; if builds
   get slow, that's the first thing to add to the workflow.
+
+## Flitster container application
+
+`proxy_sites` in `sites.yml` now registers reverse-proxied applications alongside
+static sites. Flitster joins `codictive_edge` as `flitster:3000`; Caddy forwards all
+requests, including server functions, to its Node server.
+
+The `flitster` role installs `/srv/apps/flitster/compose.yml` and the root-only
+`/usr/local/sbin/flitster-release` helper. Before applying it, provision a
+0400 `phase-service-token` in that app directory, owned by UID/GID 1000. Store
+`DATABASE_URL`, optional `DIRECT_URL`, and `LIBRARY_OWNER_ID` in Phase Cloud app
+`flitster`, environment `production`. Both containers fetch these at startup. Flitster is intentionally public without proxy authentication. Anyone who can
+reach the URL can edit its shared library. Caddy validation mounts the configuration
+directory to support imported snippets for other proxy sites.
+
+Apply `ansible-playbook playbooks/site.yml --tags flitster`, upload images using
+Flitster's `deploy/publish.sh`, activate them as an administrator, then run
+`make proxy`. See Flitster's `deploy/README.md` for the full procedure.
+
+CI can upload compressed Docker images to `/srv/apps/flitster/incoming`, but the
+deploy user's permissions remain unchanged: activation requires an administrator.
+The release helper runs migrations, waits for HTTP health, and restores the previous
+application image if startup fails. Database migrations are not reversed. Release
+IDs are recorded in `current` and `previous`; retain those images for rollback.

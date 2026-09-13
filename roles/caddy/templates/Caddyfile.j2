@@ -62,3 +62,17 @@
 }
 {% endfor %}
 {% endfor %}
+
+{% for site in proxy_sites | default([]) %}
+{{ site.domains | join(', ') }} {
+    import hardening
+    encode zstd gzip
+{% if site.auth_file is defined %}
+    import {{ site.auth_file }}
+{% endif %}
+    reverse_proxy {{ site.upstream }}
+    log {
+        output file /var/log/caddy/{{ site.name }}.log
+    }
+}
+{% endfor %}

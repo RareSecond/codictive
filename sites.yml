@@ -22,3 +22,8 @@ static_sites:
     # Client-side routed, so unknown paths fall back to /index.html instead
     # of 404ing on a hard refresh or a deep link.
     spa: true
+
+proxy_sites:
+  - name: flitster
+    domains: [flitster.codictive.be]
+    upstream: flitster:3000

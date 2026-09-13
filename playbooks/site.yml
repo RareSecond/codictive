@@ -34,5 +34,7 @@
       tags: [host, deploy_user]
     - role: sites
       tags: [sites]
+    - role: flitster
+      tags: [apps, flitster]
     - role: caddy
       tags: [sites, caddy]

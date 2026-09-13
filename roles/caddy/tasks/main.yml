@@ -25,7 +25,7 @@
     group: root
     mode: "0644"
     validate: >-
-      docker run --rm -v %s:/tmp/Caddyfile:ro {{ caddy_image }}
+      docker run --rm -v {{ caddy_root }}/conf:/etc/caddy:ro -v %s:/tmp/Caddyfile:ro {{ caddy_image }}
       caddy validate --adapter caddyfile --config /tmp/Caddyfile
   notify: Reload Caddy
 

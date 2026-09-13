@@ -1,0 +1,36 @@
+name: flitster
+services:
+  app:
+    image: flitster:${FLITSTER_RELEASE:?Set FLITSTER_RELEASE}
+    restart: unless-stopped
+    init: true
+    environment:
+      PHASE_APP: '{{ flitster_phase_app }}'
+      PHASE_ENV: '{{ flitster_phase_environment }}'
+    secrets: [phase_service_token]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks:
+      edge:
+        aliases: [flitster]
+  migrate:
+    image: flitster-migrate:${FLITSTER_RELEASE:?Set FLITSTER_RELEASE}
+    profiles: [tools]
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      PHASE_APP: '{{ flitster_phase_app }}'
+      PHASE_ENV: '{{ flitster_phase_environment }}'
+    secrets: [phase_service_token]
+    networks: [edge]
+networks:
+  edge:
+    external: true
+    name: codictive_edge
+
+secrets:
+  phase_service_token:
+    file: /srv/apps/flitster/phase-service-token

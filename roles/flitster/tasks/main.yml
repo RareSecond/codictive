@@ -1,0 +1,59 @@
+---
+- name: Create Flitster configuration directory
+  ansible.builtin.file:
+    path: /srv/apps/flitster
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create image upload directory
+  ansible.builtin.file:
+    path: /srv/apps/flitster/incoming
+    state: directory
+    owner: '{{ deploy_user }}'
+    group: '{{ deploy_user }}'
+    mode: '0700'
+
+- name: Check Phase bootstrap token
+  ansible.builtin.stat:
+    path: '{{ item }}'
+    get_checksum: false
+    get_mime: false
+  loop:
+    - /srv/apps/flitster/phase-service-token
+  register: flitster_secrets
+
+- name: Require provisioned secrets
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg
+      - item.stat.size > 0
+    fail_msg: 'Provision the Phase service token as documented before deploying Flitster.'
+  loop: '{{ flitster_secrets.results }}'
+  loop_control:
+    label: '{{ item.item }}'
+
+- name: Install application stack
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: /srv/apps/flitster/compose.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install administrator deployment helper
+  ansible.builtin.copy:
+    src: flitster-release
+    dest: /usr/local/sbin/flitster-release
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Restrict bootstrap token to container user
+  ansible.builtin.file:
+    path: /srv/apps/flitster/phase-service-token
+    owner: '1000'
+    group: '1000'
+    mode: '0400'
