@@ -17,6 +17,7 @@ acme_email: jasper@codictive.be
 admin_ssh_keys:
   # The key DigitalOcean installed when the droplet was created.
   - "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCuk6i0lvT5Tjm3J391NJG98QPs91TiWFqqoR3MOrDzDdbrs/kwVntsDoCUeohYBzZalOUkIeZX3kC0ZJSfCLRdpOaMguNGdK9KXmOmf+6dE8HACLesyrEeZ1sNFGGtZIP+FIPamPunJdOVy0HALOA/TYVjiLVcDKMUzvI/M8+Z+yKyIHlE+Rl3zoLWoa7uZS8/1MoaEum4yUlqo922/hGPixaNQ31h14/81tmgjVdGGWeQYz36elsFWdcWoJLFQ5ICnDo/APQq7EtLDgQX3NYrZfsx36Wm9ND2Xtly3VXHYITDyUjnNcXFH+g8mUFmtm2ZCIsTUCFR7bA9wzI9K0JPIxRJToPD0o1LdoAlKuYPpElCa6CB/krlSROHpdPxfGJdd+ZncpnpGNUrVZ/oloaTu0nmU9rbU3ICVuDe0uXmYRjCt/1rWb4CmoFpaG2f8TBydm+qzU/MAkjkyoWMEy/2J+xPcljRZeHBUusf2WbL9ch4A8jLs9ZozAuv8hH8Hg8= jasperdansercoer@Jaspers-MBP.fritz.box"
+  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIoet4u72Y9oEAGLj+9Ydg/GH0wRClvOJtyrI1RNIiU9 codictive-infra"
 
 # The unprivileged user that CI rsyncs releases as. It has no sudo rights and
 # owns nothing outside {{ sites_root }}.
