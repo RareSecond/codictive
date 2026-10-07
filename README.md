@@ -273,32 +273,62 @@ to `main`, and supports manual runs on `main` that default to a drift check.
 Production runs are serialized. Its `converge` operation applies all existing
 roles; it does not build or upload GAINS.
 
-## What GAINS still needs
+## GAINS application deployment
 
-GAINS is a Node 24 server with PostgreSQL, Google sign-in and MCP endpoints. It
-cannot use the static-site release workflow. The current infrastructure registry
-has no GAINS entry, and its existing app role is specific to Flitster.
+GAINS is registered at `gains.codictive.be`, using the existing wildcard DNS.
+Caddy proxies all its app/auth/MCP/discovery requests to `gains:3000` on the
+private `codictive_edge` network. It sets the trusted client-IP header and flushes
+streaming responses. GAINS does not publish a public container port.
 
-Before GAINS can be deployed:
+Before merging these infrastructure changes, create a Phase app named `gains`
+with its production database, Google OAuth credentials, auth secret and public
+origin values. Grant the existing infrastructure service account read access to
+`gains/production` as well as `codictive/production`. The role uses the existing
+GitHub `PHASE_SERVICE_TOKEN` directly; no additional Phase token secret is needed.
 
-- Choose its production domain, point DNS at this VPS, and add its Caddy route.
-  Caddy must route all app/auth/MCP/discovery paths and overwrite `X-Real-IP`.
-- Add a GAINS runtime on the private `codictive_edge` network, with Node 24,
-  its built server and matching Prisma engine, restart supervision and `/health`
-  readiness checks. Its current systemd/nginx files are standalone templates;
-  this VPS uses Docker and Caddy.
-- Configure a Phase app named `gains` with separate development and production
-  environments. Required app values are `DATABASE_URL`, `DIRECT_DATABASE_URL`,
-  `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_ORIGIN`
-  and `BETTER_AUTH_URL`. Set production runtime options such as `NODE_ENV`,
-  `HOST` and `PORT` as appropriate for the container.
-- Wire Phase into GAINS development, migrations and production startup. The
-  infrastructure Phase integration above does not inject GAINS's app secrets.
-  GAINS's current `npm start` requires a `.env` file; Phase startup should run
-  the Node server directly or make that file optional.
-- Add GAINS's application workflow to build/publish a release, apply committed
-  migrations, start it, check readiness and retain the previous app release.
-  Application rollback does not reverse database migrations.
-- Configure Google's exact callback at the chosen origin's
-  `/api/auth/callback/google`, verify database backup/restore arrangements,
-  and connect ChatGPT to the public `/mcp` endpoint.
+The `gains` Ansible role creates `/srv/apps/gains`, writes the production service
+token with mode 0400 for container UID 1000 without logs/diffs, and installs
+Compose configuration plus `/usr/local/sbin/gains-release`. Additions to the
+Phase app's values require rerunning the GAINS application workflow to fetch
+the new values. Token rotations require updating the GitHub
+`PHASE_SERVICE_TOKEN` secrets, rerunning this role, then rerunning the application
+workflow to refresh the mount.
+The role intentionally does not build, migrate or start the application.
+
+After base host provisioning, the targeted setup commands are below. For first
+setup or token rotation locally, export `PHASE_SERVICE_TOKEN` with the same
+service token before running them; interactive `phase auth` alone does not
+provide a service token to install on the VPS.
+
+```sh
+make gains
+make proxy
+```
+
+Or merge these changes and let the existing infrastructure workflow converge.
+The GAINS app workflow must run after this setup. It builds Linux amd64 Node 24
+app/migration images, uploads the bundle with the existing infrastructure SSH
+credentials, and invokes `gains-release` as root. Production app secrets remain
+in Phase and are fetched inside the containers at startup. Self-hosted Phase
+uses the same `PHASE_HOST` as the infrastructure controller; override
+`gains_phase_host` if the app must use another host.
+
+The release helper serializes activation, loads the images, applies committed
+migrations, and waits for database-backed app readiness. A migration failure
+leaves the existing app running. A failed app startup restores the previous
+image when possible. Database migrations are never automatically reversed.
+There is no automatic image pruning: keep the current/previous app and migration
+images for rollback and remove obsolete images only after successful releases.
+
+Root operators can inspect and roll back with:
+
+```sh
+GAINS_RELEASE="$(cat /srv/apps/gains/current)" docker compose -f /srv/apps/gains/compose.yml logs --tail 100 app
+/usr/local/sbin/gains-release rollback
+```
+
+GAINS's own repository must be published to GitHub, with a `production`
+environment holding the same `PHASE_SERVICE_TOKEN` with read-only access to
+`codictive/production` and `gains/production`. Its deploy workflow builds on PRs
+and deploys only on pushes/manual runs on `main`. See GAINS's deployment README for the full
+Phase values, Google callbacks and first-release procedure.

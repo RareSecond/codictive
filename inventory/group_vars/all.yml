@@ -42,3 +42,7 @@ keep_releases: 5
 # Phase Cloud context; application secrets remain in Phase.
 flitster_phase_app: flitster
 flitster_phase_environment: production
+
+# GAINS application secrets are fetched by its containers at startup.
+gains_phase_app: gains
+gains_phase_host: "{{ lookup('ansible.builtin.env', 'PHASE_HOST') }}"

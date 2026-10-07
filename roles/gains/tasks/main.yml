@@ -1,0 +1,60 @@
+---
+- name: Create GAINS directories
+  ansible.builtin.file:
+    path: '{{ item.path }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '{{ item.mode }}'
+  loop:
+    - { path: /srv/apps/gains, mode: '0755' }
+    - { path: /srv/apps/gains/incoming, mode: '0700' }
+
+- name: Provision GAINS Phase service token
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.env', 'PHASE_SERVICE_TOKEN') }}"
+    dest: /srv/apps/gains/phase-service-token
+    owner: '1000'
+    group: '1000'
+    mode: '0400'
+  when: lookup('ansible.builtin.env', 'PHASE_SERVICE_TOKEN') | length > 0
+  no_log: true
+  diff: false
+
+- name: Check GAINS Phase service token
+  ansible.builtin.stat:
+    path: /srv/apps/gains/phase-service-token
+    get_checksum: false
+    get_mime: false
+  register: gains_token
+
+- name: Require GAINS Phase service token
+  ansible.builtin.assert:
+    that:
+      - gains_token.stat.exists
+      - gains_token.stat.isreg
+      - gains_token.stat.size > 0
+    fail_msg: Set PHASE_SERVICE_TOKEN on the infrastructure runner with read access to gains/production before provisioning GAINS.
+
+- name: Restrict GAINS Phase token to the container user
+  ansible.builtin.file:
+    path: /srv/apps/gains/phase-service-token
+    owner: '1000'
+    group: '1000'
+    mode: '0400'
+
+- name: Install GAINS Compose configuration
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: /srv/apps/gains/compose.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install GAINS deployment helper
+  ansible.builtin.copy:
+    src: gains-release
+    dest: /usr/local/sbin/gains-release
+    owner: root
+    group: root
+    mode: '0700'

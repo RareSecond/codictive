@@ -1,0 +1,50 @@
+name: gains
+services:
+  app:
+    image: gains:${GAINS_RELEASE:?Set GAINS_RELEASE}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    environment:
+      PHASE_APP: '{{ gains_phase_app }}'
+      PHASE_ENV: production
+      PHASE_HOST: '{{ gains_phase_host }}'
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '3000'
+    secrets: [phase_service_token]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+    networks:
+      edge:
+        aliases: [gains]
+  migrate:
+    image: gains-migrate:${GAINS_RELEASE:?Set GAINS_RELEASE}
+    pull_policy: never
+    profiles: [tools]
+    init: true
+    environment:
+      PHASE_APP: '{{ gains_phase_app }}'
+      PHASE_ENV: production
+      PHASE_HOST: '{{ gains_phase_host }}'
+    secrets: [phase_service_token]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [edge]
+networks:
+  edge:
+    external: true
+    name: codictive_edge
+secrets:
+  phase_service_token:
+    file: /srv/apps/gains/phase-service-token

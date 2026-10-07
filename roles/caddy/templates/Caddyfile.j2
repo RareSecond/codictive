@@ -70,7 +70,19 @@
 {% if site.auth_file is defined %}
     import {{ site.auth_file }}
 {% endif %}
+{% if site.name == 'gains' %}
+    request_body {
+        max_size 262144
+    }
+    @service_worker path /sw.js
+    header @service_worker Cache-Control "no-cache"
+    reverse_proxy {{ site.upstream }} {
+        header_up X-Real-IP {remote_host}
+        flush_interval -1
+    }
+{% else %}
     reverse_proxy {{ site.upstream }}
+{% endif %}
     log {
         output file /var/log/caddy/{{ site.name }}.log
     }

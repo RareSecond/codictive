@@ -27,3 +27,6 @@ proxy_sites:
   - name: flitster
     domains: [flitster.codictive.be]
     upstream: flitster:3000
+  - name: gains
+    domains: [gains.codictive.be]
+    upstream: gains:3000

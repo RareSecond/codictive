@@ -47,5 +47,7 @@
       tags: [sites]
     - role: flitster
       tags: [apps, flitster]
+    - role: gains
+      tags: [apps, gains]
     - role: caddy
       tags: [sites, caddy]

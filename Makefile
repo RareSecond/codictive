@@ -4,7 +4,7 @@ PHASE_ENV ?= production
 PHASE_RUN = phase run --app "$(PHASE_APP)" --env "$(PHASE_ENV)"
 ANSIBLE_PLAYBOOK := python3 scripts/ansible.py ansible-playbook playbooks/site.yml
 
-.PHONY: help validate ping converge check host sites proxy
+.PHONY: help validate ping converge check host sites proxy gains
 
 help: ## Show this help
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -29,3 +29,6 @@ sites: ## Apply only site changes after editing sites.yml
 
 proxy: ## Re-render the Caddyfile and reload the proxy
 	$(PHASE_RUN) "$(ANSIBLE_PLAYBOOK) --tags caddy"
+
+gains: ## Provision GAINS configuration and its production Phase token
+	$(PHASE_RUN) "$(ANSIBLE_PLAYBOOK) --tags gains"

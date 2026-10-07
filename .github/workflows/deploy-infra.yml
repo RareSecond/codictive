@@ -9,7 +9,7 @@ on:
       operation:
         description: Check drift or apply the VPS configuration (main branch only).
         type: choice
-        options: [check, converge, host, sites, proxy]
+        options: [check, converge, host, sites, proxy, gains]
         default: check
 
 permissions:
