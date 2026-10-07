@@ -15,6 +15,17 @@
           is the difference between a hardened box and a locked-out one.
       tags: [always]
 
+    - name: Keep the infrastructure controller SSH key authorized
+      ansible.builtin.assert:
+        that: >-
+          admin_ssh_keys | select('match', '^' ~
+          (infra_controller_ssh_public_key | regex_escape) ~ '( |$)') | list | length > 0
+        fail_msg: >-
+          Add INFRA_SSH_KEY's public half to admin_ssh_keys before converging.
+          Root's authorized_keys is replaced by this playbook.
+      when: infra_controller_ssh_public_key is defined
+      tags: [always]
+
     - name: Assert site names are unique
       ansible.builtin.assert:
         that: >-

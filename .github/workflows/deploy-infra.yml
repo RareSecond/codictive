@@ -1,0 +1,60 @@
+name: Deploy infrastructure
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Check drift or apply the VPS configuration (main branch only).
+        type: choice
+        options: [check, converge, host, sites, proxy]
+        default: check
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt
+      - run: make validate
+
+  deploy:
+    needs: validate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: codictive-infrastructure-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt
+      - name: Install Phase CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://pkg.phase.dev/install.sh -o /tmp/install-phase.sh
+          sh /tmp/install-phase.sh --version 2.3.2
+      - name: Apply infrastructure using Phase secrets
+        env:
+          PHASE_SERVICE_TOKEN: ${{ secrets.PHASE_SERVICE_TOKEN }}
+          PHASE_HOST: ${{ vars.PHASE_HOST }}
+          PHASE_APP: ${{ vars.PHASE_APP || 'codictive' }}
+          PHASE_ENV: production
+          OPERATION: ${{ inputs.operation || 'converge' }}
+        run: |
+          set -euo pipefail
+          : "${PHASE_SERVICE_TOKEN:?Set PHASE_SERVICE_TOKEN in the production environment}"
+          make "$OPERATION"

@@ -222,3 +222,83 @@ deploy user's permissions remain unchanged: activation requires an administrator
 The release helper runs migrations, waits for HTTP health, and restores the previous
 application image if startup fails. Database migrations are not reversed. Release
 IDs are recorded in `current` and `previous`; retain those images for rollback.
+
+
+## Phase and infrastructure deployment
+
+The infrastructure workflow applies this repository's existing Ansible playbook.
+It prepares the shared VPS; GAINS application publishing is a separate step.
+
+Install the local dependencies and authenticate to Phase:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install --no-cache-dir -r requirements.txt
+phase auth
+```
+
+In Phase, configure app `codictive`, environment `production`, with:
+
+| Secret | Purpose |
+| --- | --- |
+| `INFRA_SSH_HOST` | VPS address, overriding the inventory host |
+| `INFRA_SSH_KEY` | Unencrypted root SSH private key |
+| `INFRA_SSH_KNOWN_HOSTS` | Verified OpenSSH known-hosts entry for that address |
+
+Add that key's public half to `admin_ssh_keys`, keeping your personal key too.
+The playbook checks this before replacing root's authorized keys. Verify the
+server's host-key fingerprint using your provider console or an existing trusted
+connection before storing it. Infrastructure credentials are separate from the
+unprivileged static-site deploy key.
+
+Local commands fetch these credentials directly from Phase:
+
+```sh
+make validate  # Ansible syntax only; no Phase or VPS connection
+make ping
+make check     # inspect drift on an already-provisioned host
+make converge  # apply the existing host configuration
+```
+
+Override the Phase context with `PHASE_APP` and `PHASE_ENV` when needed.
+The SSH helper uses private temporary files, checks the server identity, masks
+Phase-fetched credentials in GitHub logs, and cleans up after Ansible exits.
+
+In GitHub, create the `production` environment and store `PHASE_SERVICE_TOKEN`
+there: a read-only token scoped to `codictive/production`. Optional environment
+variables are `PHASE_APP` (defaults to `codictive`) and `PHASE_HOST` (for self-hosted
+Phase). The workflow checks Ansible syntax on pull requests, converges on pushes
+to `main`, and supports manual runs on `main` that default to a drift check.
+Production runs are serialized. Its `converge` operation applies all existing
+roles; it does not build or upload GAINS.
+
+## What GAINS still needs
+
+GAINS is a Node 24 server with PostgreSQL, Google sign-in and MCP endpoints. It
+cannot use the static-site release workflow. The current infrastructure registry
+has no GAINS entry, and its existing app role is specific to Flitster.
+
+Before GAINS can be deployed:
+
+- Choose its production domain, point DNS at this VPS, and add its Caddy route.
+  Caddy must route all app/auth/MCP/discovery paths and overwrite `X-Real-IP`.
+- Add a GAINS runtime on the private `codictive_edge` network, with Node 24,
+  its built server and matching Prisma engine, restart supervision and `/health`
+  readiness checks. Its current systemd/nginx files are standalone templates;
+  this VPS uses Docker and Caddy.
+- Configure a Phase app named `gains` with separate development and production
+  environments. Required app values are `DATABASE_URL`, `DIRECT_DATABASE_URL`,
+  `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_ORIGIN`
+  and `BETTER_AUTH_URL`. Set production runtime options such as `NODE_ENV`,
+  `HOST` and `PORT` as appropriate for the container.
+- Wire Phase into GAINS development, migrations and production startup. The
+  infrastructure Phase integration above does not inject GAINS's app secrets.
+  GAINS's current `npm start` requires a `.env` file; Phase startup should run
+  the Node server directly or make that file optional.
+- Add GAINS's application workflow to build/publish a release, apply committed
+  migrations, start it, check readiness and retain the previous app release.
+  Application rollback does not reverse database migrations.
+- Configure Google's exact callback at the chosen origin's
+  `/api/auth/callback/google`, verify database backup/restore arrangements,
+  and connect ChatGPT to the public `/mcp` endpoint.
