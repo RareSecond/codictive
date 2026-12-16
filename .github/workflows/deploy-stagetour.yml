@@ -1,0 +1,62 @@
+name: Deploy Stage Tour
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/deploy-stagetour.yml
+      - scripts/publish-stagetour.sh
+      - roles/stagetour/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: codictive-infrastructure-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out private Stage Tour source
+        uses: actions/checkout@v4
+        with:
+          repository: RareSecond/stagetour
+          ref: main
+          path: stagetour-src
+          ssh-key: ${{ secrets.STAGETOUR_SOURCE_KEY }}
+          persist-credentials: false
+      - name: Build, test and bundle the app
+        id: build
+        run: |
+          set -euo pipefail
+          release=$(git -C stagetour-src rev-parse HEAD)
+          docker build --platform linux/amd64 -t "stagetour:$release" stagetour-src
+          docker save "stagetour:$release" | gzip > "/tmp/stagetour-$release.tar.gz"
+          printf 'release=%s\n' "$release" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt
+      - name: Install Phase CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://pkg.phase.dev/install.sh -o /tmp/install-phase.sh
+          sh /tmp/install-phase.sh --version 2.3.2
+      - name: Publish to Codictive
+        env:
+          PHASE_SERVICE_TOKEN: ${{ secrets.PHASE_SERVICE_TOKEN }}
+          PHASE_HOST: ${{ vars.PHASE_HOST }}
+          PHASE_APP: ${{ vars.PHASE_APP || 'codictive' }}
+          RELEASE: ${{ steps.build.outputs.release }}
+        run: |
+          set -euo pipefail
+          : "${PHASE_SERVICE_TOKEN:?Set PHASE_SERVICE_TOKEN in the production environment}"
+          phase run --app "$PHASE_APP" --env production "bash scripts/publish-stagetour.sh $RELEASE"

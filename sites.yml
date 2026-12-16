@@ -30,3 +30,6 @@ proxy_sites:
   - name: gains
     domains: [gains.codictive.be]
     upstream: gains:3000
+  - name: stagetour
+    domains: [stagetour.codictive.be]
+    upstream: stagetour:3000

@@ -1,0 +1,23 @@
+name: stagetour
+services:
+  app:
+    image: stagetour:${STAGETOUR_RELEASE:?Set STAGETOUR_RELEASE}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(async (r) => { if (!r.ok || !(await r.text()).includes('Road to Rock Legend')) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      edge:
+        aliases: [stagetour]
+networks:
+  edge:
+    external: true
+    name: codictive_edge
