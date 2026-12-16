@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ $EUID == 0 ]] || { echo 'Administrator access required' >&2; exit 1; }
+[[ $# == 1 ]] || { echo 'Usage: stagetour-release FULL_COMMIT_SHA|rollback' >&2; exit 64; }
+
+base=/srv/apps/stagetour
+exec 9>"$base/deploy.lock"
+flock -x 9
+current=$(cat "$base/current" 2>/dev/null || true)
+release=$1
+if [[ "$release" == rollback ]]; then
+  release=$(cat "$base/previous")
+fi
+[[ "$release" =~ ^[a-f0-9]{40}$ ]] || { echo 'Release must be a full commit SHA' >&2; exit 64; }
+
+export STAGETOUR_RELEASE="$release"
+compose() { docker compose -f "$base/compose.yml" "$@"; }
+archive="$base/incoming/$release.tar.gz"
+if [[ -f "$archive" && ! -L "$archive" ]]; then
+  docker load -i "$archive"
+  rm -f "$archive"
+fi
+docker image inspect "stagetour:$release" >/dev/null
+
+if ! compose up -d --wait --wait-timeout 90; then
+  if [[ -n "$current" ]]; then
+    export STAGETOUR_RELEASE="$current"
+    compose up -d --force-recreate --wait --wait-timeout 90 || echo 'Rollback failed; inspect container logs.' >&2
+  else
+    compose rm -sf app
+  fi
+  exit 1
+fi
+
+if [[ -n "$current" && "$current" != "$release" ]]; then
+  printf '%s\n' "$current" > "$base/previous.new"
+  mv "$base/previous.new" "$base/previous"
+fi
+printf '%s\n' "$release" > "$base/current.new"
+mv "$base/current.new" "$base/current"
+echo "Deployed Stage Tour $release"

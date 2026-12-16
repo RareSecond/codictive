@@ -49,5 +49,7 @@
       tags: [apps, flitster]
     - role: gains
       tags: [apps, gains]
+    - role: stagetour
+      tags: [apps, stagetour]
     - role: caddy
       tags: [sites, caddy]

@@ -1,0 +1,27 @@
+---
+- name: Create Stage Tour directories
+  ansible.builtin.file:
+    path: '{{ item.path }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '{{ item.mode }}'
+  loop:
+    - { path: /srv/apps/stagetour, mode: '0755' }
+    - { path: /srv/apps/stagetour/incoming, mode: '0700' }
+
+- name: Install Stage Tour Compose configuration
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: /srv/apps/stagetour/compose.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install Stage Tour release helper
+  ansible.builtin.copy:
+    src: stagetour-release
+    dest: /usr/local/sbin/stagetour-release
+    owner: root
+    group: root
+    mode: '0700'

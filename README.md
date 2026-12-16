@@ -332,3 +332,19 @@ environment holding the same `PHASE_SERVICE_TOKEN` with read-only access to
 `codictive/production` and `gains/production`. Its deploy workflow builds on PRs
 and deploys only on pushes/manual runs on `main`. See GAINS's deployment README for the full
 Phase values, Google callbacks and first-release procedure.
+
+## Stage Tour deployment
+
+Stage Tour serves its bundled catalog at `stagetour.codictive.be` through Caddy
+on `codictive_edge`. The app uses browser storage for career saves and requires
+no production database or application secrets.
+
+Run **Deploy Stage Tour** from the Actions tab on `main` to publish the current
+`RareSecond/stagetour` main commit. The workflow builds and tests the Linux
+amd64 image, provisions the Stage Tour role, activates the image, reloads Caddy
+and checks the public HTTPS response. It uses the existing production Phase
+configuration and the read-only `STAGETOUR_SOURCE_KEY` environment secret to
+check out the private source repository.
+
+The release helper restores the previous image if startup fails. Keep the
+current and previous images for `/usr/local/sbin/stagetour-release rollback`.
